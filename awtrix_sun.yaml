@@ -1,5 +1,5 @@
 blueprint:
-  name: AWTRIX Sunrise and Sunset ☀️
+  name: "AWTRIX Sunrise and Sunset ☀️ (Fixed 2026)"
   description: |
     This is a sunrise and sunset app for the AWTRIX Device
 
@@ -33,8 +33,7 @@ blueprint:
     #----------------------------------------
     sun_event_minute_threshold:
       name: Sun Time Prior 🕰️
-      description: >-
-        How many minutes before sunrise/sunset should the notification appear.
+      description: How many minutes before sunrise/sunset should the notification appear.
       selector:
         number:
           min: 5
@@ -44,7 +43,7 @@ blueprint:
 
     sun_time_type:
       name: Sun Time Type
-      description: >
+      description: |
         When showing a notification about sun rise/set it can offer 2 different time formats: Relative (`12 min`) or Actual (`8:31 pm`).
       selector:
         select:
@@ -55,8 +54,7 @@ blueprint:
 
     sun_time_format:
       name: Actual Time Format
-      description: >
-        Select the time format for the sun rise/set notifications
+      description: Select the time format for the sun rise/set notifications
       selector:
         select:
           options:
@@ -74,8 +72,7 @@ blueprint:
 
     message_duration_riseset:
       name: Sun Rise/Set Duration ⏱️
-      description: >-
-        How long should the sunrise/sunset message remain on the screen (in seconds). *If you select `0` it will use the Global App Time*
+      description: How long should the sunrise/sunset message remain on the screen (in seconds).
       selector:
         number:
           min: 0
@@ -94,10 +91,9 @@ blueprint:
       name: Icon for sunset
       default: "w-sunset"
       selector: { text: {} }
+
     update_interval:
       name: Update Interval
-      description: >
-        Updates will be sent as often as the forecast changes and whatever you set it here.
       selector:
         select:
           mode: dropdown
@@ -119,32 +115,30 @@ blueprint:
       default: "/5"
 
     lifetime:
-      name: Lifetime of the app if automation is not running
-      description: >-
-        Defines how long the app should stay alive after the last update if nothing is updating it. Time is from the time of the last update.
+      name: Lifetime of the app
       selector:
-        select:
-          mode: dropdown
-          options:
-            - label: "5 minutes"
-              value: "300"
-            - label: "10 minutes"
-              value: "600"
-            - label: "30 minutes"
-              value: "1800"
-      default: "600"
+        number:
+          min: 60
+          max: 3600
+          unit_of_measurement: "sec"
+      default: 600
+
     lifetimeMode:
       name: Lifetime Mode
-      description: What happens after the app's lifetime expires.
       selector:
-        select:
-          options:
-            - label: "Remove app from rotation"
-              value: "0"
-            - label: "Show a 'stale' indicator"
-              value: "1"
-      default: "0"
+        number:
+          min: 0
+          max: 1
+      default: 0
+
 mode: restart
+
+trigger:
+  - trigger: time_pattern
+    minutes: !input update_interval
+  - trigger: homeassistant
+    event: start
+
 variables:
   device_ids: !input awtrix
   app_topic: !input app_name
@@ -152,7 +146,6 @@ variables:
     {%- macro get_device_topic(device_id) %}
     {{ states((device_entities(device_id) | select('search','device_topic') | list)[0]) }}
     {%- endmacro %}
-
     {%- set ns = namespace(devices=[]) %}
     {%- for device_id in device_ids %}
       {%- set device=get_device_topic(device_id)|replace(' ','') %}
@@ -170,36 +163,33 @@ variables:
   sun_time_format: !input sun_time_format
   icon_sunrise: !input icon_sunrise
   icon_sunset: !input icon_sunset
-  update_interval: !input update_interval
   message_duration_riseset: !input message_duration_riseset
 
   sun_next_event: >-
     {%- set rise = state_attr('sun.sun','next_rising') %}
     {%- set set = state_attr('sun.sun','next_setting') %}
-    {%- set ts_rise = rise |as_timestamp %}
-    {%- set ts_set = set |as_timestamp %}
+    {%- set ts_rise = rise | as_timestamp %}
+    {%- set ts_set = set | as_timestamp %}
     {{ iif(ts_set < ts_rise,'sunset','sunrise') }}
 
   sun_min_until_next_event: >-
     {%- set rise = state_attr('sun.sun','next_rising') %}
     {%- set set = state_attr('sun.sun','next_setting') %}
-    {%- set ts_rise = rise |as_timestamp %}
-    {%- set ts_set = set |as_timestamp %}
+    {%- set ts_rise = rise | as_timestamp %}
+    {%- set ts_set = set | as_timestamp %}
     {{ iif(sun_next_event == 'sunrise',(ts_rise - utcnow()|as_timestamp) / 60,(ts_set - utcnow()|as_timestamp) / 60) | round(0) }}
 
   sun_next_str: >-
     {%- set rise = state_attr('sun.sun','next_rising') %}
     {%- set set = state_attr('sun.sun','next_setting') %}
-    {%- set ts_rise = rise |as_timestamp %}
-    {%- set ts_set = set |as_timestamp %}
+    {%- set ts_rise = rise | as_timestamp %}
+    {%- set ts_set = set | as_timestamp %}
     {%- if sun_time_type == 'Actual' %}
       {{ iif(sun_next_event == 'sunrise',(ts_rise | as_datetime | as_local).strftime(sun_time_format), (ts_set | as_datetime | as_local).strftime(sun_time_format)) }}
     {%- else %}
-    {#- relative time -#}
       {% set minutes_total = sun_min_until_next_event | int(0) %}
       {% set hours = minutes_total // 60 %}
       {% set remaining_minutes = minutes_total % 60 %}
-
       {% if hours == 0 %}
         {{ remaining_minutes }} min
       {% else %}
@@ -212,32 +202,22 @@ variables:
         {{ rich_text | to_json }}
       {% endif %}
     {%- endif %}
+
   sun_event_icon: >-
     {{ iif(sun_next_event == 'sunrise', icon_sunrise, icon_sunset) }}
-  sun_event_payload: >-
-    {% if sun_next_str is defined and (sun_next_str | string).strip().startswith('[') %}
-    {"icon":"{{sun_event_icon}}", "text":{{sun_next_str}}, "duration": {{message_duration_riseset}}, "lifetime": {{ lifetime }}, "lifetimeMode": {{ lifetimeMode }}}
-    {% else %}
-    {"icon":"{{sun_event_icon}}", "text":"{{sun_next_str}}", "duration": {{message_duration_riseset}}, "lifetime": {{ lifetime }}, "lifetimeMode": {{ lifetimeMode }}}
-    {% endif %}
-  # FIXED: Removed the enable/disable boolean logic. The automation will now always
-  # check the time and send a notification if the threshold is met.
+
   sun_payload: >-
-    {{ iif(sun_event_minute_threshold >= sun_min_until_next_event, sun_event_payload, "{}") }}
+    {"icon":"{{sun_event_icon}}", "text":"{{sun_next_str}}", "duration": {{message_duration_riseset}}, "lifetime": {{ lifetime }}, "lifetimeMode": {{ lifetimeMode }}}
 
-
-trigger:
-  - platform: time_pattern
-    minutes: !input update_interval
 condition: []
+
 action:
   - repeat:
       for_each: "{{ topics }}"
       sequence:
-        - service: mqtt.publish
+        - action: mqtt.publish
           data:
             qos: 0
             retain: false
             topic: "{{ repeat.item }}"
-            payload: >
-              {{sun_payload}}
+            payload: "{{ sun_payload }}"
